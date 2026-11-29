@@ -35,7 +35,7 @@ import { buildCheckErrors, viewportsFor, errorSections, inSections, mergeRecheck
 import { capturePage, scanForTests, VIEWPORTS } from './capture.js';
 import { getViewports, setViewports, loadViewports, isViewportName } from './viewports.js';
 import { parseFigmaUrl, withScheme } from './figma.js';
-import { fixConnection, getJobs, signOutAll, browserStatus, cancelOtherAgentLogins } from './connections.js';
+import { fixConnection, getJobs, signOutAll, signOutConnection, browserStatus, cancelOtherAgentLogins } from './connections.js';
 import { getMonitor, addSite, removeSite, runSite, answerMonitorChallenge } from './monitor.js';
 import { verifyScript, readTests, readGlobalTests, generateTests, runTests, runGlobalTests, rerunFailedTests, sameSite, saveScript } from './tests.js';
 
@@ -184,6 +184,15 @@ app.post('/api/connections/:target/fix', async (req, res) => {
 app.post('/api/connections/sign-out-all', (_req, res, next) => {
   try {
     res.json(signOutAll());
+    statusCache = null;
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/connections/sign-out', async (req, res, next) => {
+  try {
+    res.json(await signOutConnection(req.body?.target, await getStatus(true)));
     statusCache = null;
   } catch (error) {
     next(error);

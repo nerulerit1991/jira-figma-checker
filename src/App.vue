@@ -494,6 +494,7 @@ async function selectAgent(provider) {
 // ---- One-click connection fixes ----
 const fixing = ref({});
 const signOutStatus = ref(null);
+const signingOutTarget = ref('');
 const signOutBusy = computed(() => signOutStatus.value?.state === 'running');
 const signOutErrors = computed(() => (signOutStatus.value?.steps || [])
   .filter((step) => step.state === 'error')
@@ -584,7 +585,7 @@ async function fixConnection(target) {
 }
 
 async function signOutAll() {
-  if (signOutBusy.value) return;
+  if (signOutBusy.value || signingOutTarget.value) return;
   try {
     signOutStatus.value = await api.signOutAll();
     while (signOutStatus.value?.state === 'running') {
@@ -595,6 +596,21 @@ async function signOutAll() {
     await loadStatus(true);
   } catch (e) {
     signOutStatus.value = { state: 'error', message: e.message };
+  }
+}
+
+async function signOutConnection(target) {
+  if (signOutBusy.value || signingOutTarget.value) return;
+  signingOutTarget.value = target;
+  signOutStatus.value = null;
+  try {
+    const result = await api.signOutConnection(target);
+    signOutStatus.value = { state: 'done', message: result.message };
+    await loadStatus(true);
+  } catch (e) {
+    signOutStatus.value = { state: 'error', message: e.message };
+  } finally {
+    signingOutTarget.value = '';
   }
 }
 
@@ -1209,8 +1225,8 @@ onMounted(async () => {
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
           </button>
         </div>
-        <McpStatus :status="status" :loading="statusLoading" :fixing="fixing" :signing-out="signOutBusy" @fix="fixConnection" @select-agent="selectAgent" />
-        <button class="ghost reset-btn signout-btn" :disabled="signOutBusy" @click="signOutAll">
+        <McpStatus :status="status" :loading="statusLoading" :fixing="fixing" :signing-out="signOutBusy || Boolean(signingOutTarget)" :signing-out-target="signingOutTarget" @fix="fixConnection" @select-agent="selectAgent" @sign-out="signOutConnection" />
+        <button class="ghost reset-btn signout-btn" :disabled="signOutBusy || Boolean(signingOutTarget)" @click="signOutAll">
           {{ signOutBusy ? 'Signing out…' : 'Sign out all' }}
         </button>
         <p v-if="signOutStatus" class="signout-note" :class="{ err: signOutStatus.state === 'error', ok: signOutStatus.state === 'done' }">

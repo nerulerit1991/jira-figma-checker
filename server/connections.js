@@ -189,6 +189,41 @@ export function signOutAll() {
   return signOutJob;
 }
 
+export async function signOutConnection(target, status) {
+  if (signOutJob?.state === 'running') throw Object.assign(new Error('Wait for sign-out all to finish.'), { status: 409 });
+  if ([...jobs.values()].some((job) => job.state === 'running')) {
+    throw Object.assign(new Error('Wait for the current connection sign-in to finish before signing out.'), { status: 409 });
+  }
+  const provider = await getAgentProvider();
+  if (target === 'claude' || target === 'codex') {
+    const cli = target === 'claude' ? claudeCli() : codexCli();
+    const args = target === 'claude' ? [...cli.args, 'auth', 'logout'] : [...cli.args, 'logout'];
+    try {
+      await runCli(cli.cmd, args);
+      return { ok: true, message: `${target === 'claude' ? 'Claude' : 'Codex'} signed out.` };
+    } catch (error) {
+      if (alreadySignedOut(error.message || String(error))) return { ok: true, message: 'Already signed out.' };
+      throw error;
+    }
+  }
+  if (!['jira', 'figma', 'figmaBridge'].includes(target)) {
+    throw Object.assign(new Error(`Unknown connection: ${target}`), { status: 404 });
+  }
+  if (target === 'figmaBridge' && provider !== 'claude') {
+    throw Object.assign(new Error('Figma bridge sign-out is available with Claude.'), { status: 400 });
+  }
+  const name = status?.[target]?.name;
+  if (!name) throw Object.assign(new Error('This connection has no configured MCP server.'), { status: 400 });
+  const cli = provider === 'claude' ? claudeCli() : codexCli();
+  try {
+    await runCli(cli.cmd, [...cli.args, 'mcp', 'logout', name]);
+    return { ok: true, message: `${name} signed out.` };
+  } catch (error) {
+    if (alreadySignedOut(error.message || String(error))) return { ok: true, message: `${name} is already signed out.` };
+    throw error;
+  }
+}
+
 /** The Claude Code CLI shipped with the Agent SDK for this platform; falls back to npx. */
 function claudeCli() {
   try {

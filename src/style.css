@@ -97,7 +97,7 @@ p { margin: 0; }
 .connections-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .connections-head .icon { width: 24px; height: 24px; }
 .conn { padding: 0 6px; }
-.conn-list { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.conn-list { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .agent-picker { position: relative; }
 .agent-row { height: auto; min-height: 0; }
 .agent-select { display: inline-flex; align-items: center; min-width: 0; height: auto; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
@@ -110,7 +110,7 @@ p { margin: 0; }
 .agent-option:hover, .agent-option.selected { background: var(--surface-raised, var(--bg)); }
 .agent-option svg { margin-left: auto; stroke: var(--green); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .agent-login { margin-top: 1px; border-top: 1px solid var(--border); border-radius: 0; color: var(--red); }
-.conn-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: auto; margin: -4px -6px; padding: 4px 6px; box-sizing: border-box; font-size: 0.84rem; }
+.conn-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 24px; min-height: 24px; margin: 0 -6px; padding: 0 6px; box-sizing: border-box; font-size: 0.84rem; }
 .conn-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .conn-item .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--subtle); }
 .conn-item.on .dot { background: var(--green); box-shadow: 0 0 8px rgba(74, 222, 128, 0.6); }
@@ -118,6 +118,11 @@ p { margin: 0; }
 .conn-item.wait .dot { animation: pulse 1.2s ease-in-out infinite; }
 .conn-name { color: var(--text); }
 .conn-state { flex: none; font-family: var(--mono); font-size: 0.7rem; font-weight: 400; color: var(--subtle); }
+.conn-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.connected-action { height: auto; min-height: 0; padding: 0; border: 0; background: transparent; font: 400 0.7rem var(--mono); line-height: inherit; cursor: default; white-space: nowrap; }
+.connected-action:hover { cursor: pointer; }
+.conn-reconnect { padding: 0; border: 0; background: transparent; color: var(--subtle); font: 400 0.7rem var(--mono); line-height: inherit; cursor: pointer; white-space: nowrap; }
+.conn-reconnect:disabled { cursor: progress; }
 .conn-item.on .conn-state { color: var(--green); }
 .conn-item.off .conn-state { color: var(--red); }
 .reset-btn { height: 36px; color: var(--muted); font-size: 0.8rem; }

@@ -5,10 +5,11 @@ const props = defineProps({
   status: { type: Object, default: null },
   loading: Boolean,
   signingOut: Boolean,
+  signingOutTarget: { type: String, default: '' },
   // Per-connection fix progress: { [key]: { state: 'running' | 'done' | 'error', message, url } }
   fixing: { type: Object, default: () => ({}) },
 });
-const emit = defineEmits(['fix', 'select-agent']);
+const emit = defineEmits(['fix', 'select-agent', 'sign-out']);
 const menuOpen = ref(false);
 const provider = computed(() => props.status?.provider || 'claude');
 const agentLabel = computed(() => provider.value === 'codex' ? 'Codex' : 'Claude');
@@ -35,12 +36,13 @@ const items = computed(() => {
   const mcp = (key, label, x) => ({
     key,
     label,
+    name: x.name,
     ok: ['connected', 'configured'].includes(x.status),
     state: x.status,
     title: `${x.name || 'No server'}${x.error ? ' · ' + x.error : ''}`,
   });
   return [
-    { key: 'jira', label: 'Jira', ok: ['connected', 'configured'].includes(s.jira?.status), state: s.jira?.status || 'not-configured', title: `${s.jira?.name || 'No server'}${s.jira?.error ? ' · ' + s.jira.error : ''}` },
+    { key: 'jira', label: 'Jira', name: s.jira?.name, ok: ['connected', 'configured'].includes(s.jira?.status), state: s.jira?.status || 'not-configured', title: `${s.jira?.name || 'No server'}${s.jira?.error ? ' · ' + s.jira.error : ''}` },
     mcp('figma', 'Figma', s.figma),
     ...(s.figmaBridge ? [mcp('figmaBridge', 'Figma bridge', s.figmaBridge)] : []),
     { key: 'browser', label: 'Browser', ok: s.browser?.status === 'installed', state: s.browser?.status || 'missing', title: 'Chromium, used to capture the live page' },
@@ -61,7 +63,7 @@ const stateText = (item) => (item.key === 'claude' && !item.ok ? 'Not logged in'
               <span class="conn-name">{{ agentLabel }}<svg class="agent-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></span>
             </button>
           </span>
-          <span v-if="status.authenticated" class="conn-state">Connected</span>
+          <button v-if="status.authenticated" class="conn-state connected-action" title="Click to sign out" @click="$emit('sign-out', provider)">{{ signingOutTarget === provider ? 'Signing out…' : 'Connected' }}</button>
           <button v-else class="conn-state agent-reconnect" :disabled="signingOut || fixing[provider]?.state === 'running'" @click="$emit('fix', provider)">
             {{ fixing[provider]?.state === 'running' ? 'Connecting…' : 'Reconnect' }}
           </button>
@@ -78,23 +80,16 @@ const stateText = (item) => (item.key === 'claude' && !item.ok ? 'Not logged in'
         </p>
       </li>
       <li v-for="item in items" :key="item.key">
-        <button
-          v-if="!item.ok"
-          class="conn-item fixable"
-          :class="fixing[item.key]?.state === 'running' ? 'wait' : 'off'"
-          :title="`${item.title} — click to reconnect`"
-          :disabled="signingOut || fixing[item.key]?.state === 'running'"
-          @click="$emit('fix', item.key)"
-        >
+        <div v-if="!item.ok" class="conn-item fixable" :class="fixing[item.key]?.state === 'running' ? 'wait' : 'off'" :title="item.title">
           <span class="conn-main"><i class="dot" /><span class="conn-name">{{ item.label }}</span></span>
-          <span class="conn-state">
-            <template v-if="fixing[item.key]?.state === 'running'">Connecting…</template>
-            <template v-else>Reconnect</template>
+          <span class="conn-actions">
+            <button class="conn-reconnect" :disabled="signingOut || fixing[item.key]?.state === 'running'" @click="$emit('fix', item.key)">{{ fixing[item.key]?.state === 'running' ? 'Connecting…' : 'Reconnect' }}</button>
           </span>
-        </button>
+        </div>
         <div v-else class="conn-item on" :title="item.title">
           <span class="conn-main"><i class="dot" /><span class="conn-name">{{ item.label }}</span></span>
-          <span class="conn-state">{{ stateText(item) }}</span>
+          <button v-if="item.key !== 'browser' && item.name" class="conn-state connected-action" title="Click to sign out" @click="$emit('sign-out', item.key)">{{ signingOutTarget === item.key ? 'Signing out…' : stateText(item) }}</button>
+          <span v-else class="conn-state">{{ stateText(item) }}</span>
         </div>
         <p v-if="fixing[item.key]?.message && fixing[item.key].state !== 'done'" class="conn-note" :class="{ err: fixing[item.key].state === 'error' }">
           {{ fixing[item.key].message }}

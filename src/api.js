@@ -19,6 +19,7 @@ export const api = {
   setAgent: (provider) => request('/settings/agent', { method: 'POST', body: { provider } }),
   fixConnection: (target) => request(`/connections/${target}/fix`, { method: 'POST' }),
   signOutAll: () => request('/connections/sign-out-all', { method: 'POST' }),
+  signOutConnection: (target) => request('/connections/sign-out', { method: 'POST', body: { target } }),
   connectionJobs: () => request('/connections/jobs'),
   tickets: () => request('/tickets'),
   reorderTickets: (keys) => request('/tickets/order', { method: 'PUT', body: { keys } }),
