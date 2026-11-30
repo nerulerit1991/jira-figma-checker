@@ -100,10 +100,12 @@ export async function fetchIssueStatuses(site, keys) {
   if (!list.length) throw Object.assign(new Error('No valid issue keys (e.g. SCRUM-5).'), { status: 400 });
   const issues = [];
   const errors = {};
+  // The token's own account ("me"): tells whether an issue is assigned to the person running MyTeam.
+  const me = await myAccountId(site);
   await Promise.all(
     list.map(async (key) => {
       try {
-        const issue = await jiraRequest(site, `/issue/${encodeURIComponent(key)}?fields=summary,status,issuelinks`);
+        const issue = await jiraRequest(site, `/issue/${encodeURIComponent(key)}?fields=summary,status,issuelinks,assignee,project`);
         const f = issue?.fields || {};
         const row = {
           key: issue?.key || key,
@@ -116,6 +118,13 @@ export async function fetchIssueStatuses(site, keys) {
           blockedBy: (Array.isArray(f.issuelinks) ? f.issuelinks : [])
             .filter((l) => l.inwardIssue?.key && /blocked by/i.test(l.type?.inward || ''))
             .map((l) => l.inwardIssue.key),
+          // The other direction of the same Blocks link: "SCRUM-4 blocks SCRUM-5" holds SCRUM-5 as its outward issue.
+          blocks: (Array.isArray(f.issuelinks) ? f.issuelinks : [])
+            .filter((l) => l.outwardIssue?.key && /^blocks$/i.test(String(l.type?.outward || '').trim()))
+            .map((l) => l.outwardIssue.key),
+          project: f.project?.key || String(issue?.key || key).split('-')[0],
+          assignee: f.assignee?.displayName || null,
+          assignedToMe: Boolean(me && f.assignee?.accountId === me),
         };
         issues.push(row);
       } catch (error) {
@@ -125,6 +134,19 @@ export async function fetchIssueStatuses(site, keys) {
   );
   issues.sort((a, b) => list.indexOf(a.key) - list.indexOf(b.key));
   return { issues, errors };
+}
+
+const myAccounts = new Map();
+/** accountId of the account behind the .env token on `site` (cached per site); null when it can't be read. */
+async function myAccountId(site) {
+  const origin = new URL(site).origin;
+  if (!myAccounts.has(origin)) {
+    myAccounts.set(origin, jiraRequest(origin, '/myself').then((me) => me?.accountId || null, () => {
+      myAccounts.delete(origin); // try again next time
+      return null;
+    }));
+  }
+  return myAccounts.get(origin);
 }
 
 /** Calls the Jira Cloud REST API v3 on the ticket's site with the .env token; throws with a readable message. */

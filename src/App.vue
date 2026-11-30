@@ -865,12 +865,14 @@ async function useSavedFigmaFrame() {
   });
 }
 
-// In the Figma API tab the check compares one frame, so it is picked first — but only when the
-// ticket has no frame yet; Replace frame on the Figma API row is how an existing choice is changed.
+// Figma is optional: without a frame the check compares the page with the Jira checklist only. In the Figma API tab,
+// a ticket with a Figma link but no frame yet is offered the frame picker first; cancelling it (or a ticket with no
+// Figma link at all) runs the check without Figma. Replace frame on the Figma API row changes an existing choice.
 async function checkUi() {
   const key = selectedKey.value;
   const url = pageUrl.value;
-  if (figmaVia.value === 'api' && !figmaHasSpecs.value && !(await useSavedFigmaFrame())) return;
+  const hasFigmaLink = Boolean(figmaUrl.value || jira.value?.figmaLinks?.length);
+  if (figmaVia.value === 'api' && !figmaHasSpecs.value && hasFigmaLink) await useSavedFigmaFrame();
   // Picking the frame takes a while; never start the check on a ticket opened in the meantime.
   if (selectedKey.value !== key) return;
   noteRun('check', status.value?.runs && checkRunLabel.value);
