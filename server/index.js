@@ -37,7 +37,7 @@ import { getViewports, setViewports, loadViewports, isViewportName } from './vie
 import { parseFigmaUrl, withScheme } from './figma.js';
 import { fixConnection, getJobs, signOutAll, signOutConnection, browserStatus, cancelOtherAgentLogins } from './connections.js';
 import { getMonitor, addSite, removeSite, runSite, answerMonitorChallenge } from './monitor.js';
-import { verifyScript, readTests, readGlobalTests, generateTests, runTests, runGlobalTests, rerunFailedTests, sameSite, saveScript } from './tests.js';
+import { verifyScript, readTests, readGlobalTests, readSecurityTests, generateTests, runTests, runGlobalTests, runSecurityTests, rerunFailedTests, sameSite, saveScript } from './tests.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -103,7 +103,7 @@ const step = (id, text) => progress.set(id, text);
 
 // Generate, run, re-run failed and global run all write data/<KEY>/tests/, so only one runs per ticket at a time:
 // the same job started again joins the running one; a different one is refused instead of clobbering its files.
-const TEST_JOBS = { generate: 'Generating tests', run: 'A test run', rerun: 'Re-running failed tests', global: 'A default test run' };
+const TEST_JOBS = { generate: 'Generating tests', run: 'A test run', rerun: 'Re-running failed tests', global: 'A default test run', security: 'A security test run' };
 function testsJob(key, kind, fn) {
   const running = Object.keys(TEST_JOBS).find((other) => other !== kind && inFlight.has(`tests-${other}:${key}`));
   if (running) throw httpError(409, `${TEST_JOBS[running]} is still in progress for ${key}. Try again when it finishes.`);
@@ -235,10 +235,11 @@ async function requireTicket(rawKey) {
 
 app.get('/api/tickets/:key', async (req, res) => {
   const ticket = await requireTicket(req.params.key);
-  const [jira, figma, check, savedErrors, improvements, flow, flowCheck, tests, globalTests, login] = await Promise.all([
+  const [jira, figma, check, savedErrors, improvements, flow, flowCheck, tests, globalTests, securityTests, login] = await Promise.all([
     ...['jira', 'figma', 'check', 'check-errors', 'improvements', 'flow', 'flow-check'].map((n) => readJson(ticket.key, n)),
     readTests(ticket.key),
     readGlobalTests(ticket.key),
+    readSecurityTests(ticket.key),
     getLoginSettings(ticket.key),
   ]);
   // Whether the Figma API tab already has this ticket's whole file on disk, for its status line.
@@ -251,7 +252,7 @@ app.get('/api/tickets/:key', async (req, res) => {
   let flowMap = flow || (figma?.via === 'api' ? (await currentFlowMap(ticket).catch(() => null))?.map || null : null);
   // Jira first: tickets made before the flow decision get it once on open (one small AI call, then saved).
   if (jira && !jira.flow) jira.flow = await once(`flow-need:${ticket.key}`, () => flowNeed(ticket)).catch(() => null);
-  res.json({ ticket, jira, figma, check, checkErrors, improvements, flow: flowMap, flowCheck, tests, globalTests, figmaSaved, login, tokens: await tokenTotals(ticket.key) });
+  res.json({ ticket, jira, figma, check, checkErrors, improvements, flow: flowMap, flowCheck, tests, globalTests, securityTests, figmaSaved, login, tokens: await tokenTotals(ticket.key) });
 });
 
 // Tokens used by every AI call on this ticket, including re-fetches whose results were replaced.
@@ -940,6 +941,14 @@ app.post('/api/tickets/:key/global-tests/run', async (req, res) => {
   const url = requireUrl(req.body.url || pageUrl, 'Page URL');
   if (req.body.url) await updateTicket(key, { pageUrl: req.body.url });
   res.json(await testsJob(key, 'global', () => runGlobalTests(key, url)));
+});
+
+// Security checklist: Playwright-only checks scoped to the ticket's page (no AI tokens).
+app.post('/api/tickets/:key/security-tests/run', async (req, res) => {
+  const { key, pageUrl } = await requireTicket(req.params.key);
+  const url = requireUrl(req.body.url || pageUrl, 'Page URL');
+  if (req.body.url) await updateTicket(key, { pageUrl: req.body.url });
+  res.json(await testsJob(key, 'security', () => runSecurityTests(key, url)));
 });
 
 // ---- What can be improved? (advice beyond the acceptance criteria; never changes a score) ----

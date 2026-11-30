@@ -22,7 +22,8 @@ const STEPS = [
   { target: 'check-ui', intro: { target: 'check', title: '02 · Check UI', text: 'Compares the live page with the Figma design and the checklist, per screen.' }, title: 'Run Check UI', text: 'Click play to screenshot the page and list mismatches. This uses AI tokens.', next: (t) => t.checkUi() },
   { target: 'generate-tests', intro: { target: 'tests', title: '03 · Functional & API tests', text: 'Playwright tests for the checklist items that need clicking, typing or a server response.' }, title: 'Generate tests', text: 'Writes the test scripts from the checklist. This uses AI tokens.', next: (t) => t.generateTests() },
   { target: 'run-tests', title: 'Run tests', text: 'Runs the saved tests against the page. Running uses no AI tokens; failed ones can be re-run alone.', next: (t) => t.runTests() },
-  { target: 'improve', title: '04 · Improvements', text: 'Optional AI suggestions for what could be better.' },
+  { target: 'security', title: '04 · Security', text: 'Playwright-only checks scoped to this ticket’s page, not the whole site. Running uses no AI tokens.' },
+  { target: 'improve', title: '05 · Improvements', text: 'Optional AI suggestions for what could be better.' },
   { target: 'scores', title: 'Scores', text: 'A quick summary of how the ticket is doing across checks and tests.' },
   { target: 'connections', title: 'Connections', text: 'Jira, Figma and the AI agent status. Fix or recheck one if it is red. The tour ticket is removed when you finish.' },
 ];

@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "description": "Security checks scoped to the ticket's page only: they run on the ticket's page URL against what that page renders and requests, not against the whole site. Every case is verified by the Playwright suite in security.spec.js and skips with its reason when the page has nothing it applies to. Each description says exactly what Playwright observes; a property that lives on the server is not claimed as verified. Checks never write to the server.",
+  "cases": [
+    {
+      "id": "S01",
+      "title": "Cross-Site Scripting (XSS) Protection",
+      "covers": "A harmless script-like marker reflected through a URL parameter or a visible text field is escaped, never executed and never rendered as an element. The marker is read only; nothing is submitted to the server."
+    },
+    {
+      "id": "S02",
+      "title": "Cross-Site Request Forgery (CSRF) Protection",
+      "covers": "If applicable: when the page has a write form, a submit with writes blocked shows the request carries an anti-CSRF token (hidden field, cookie or header). Whether the server enforces the token is not observable from a browser."
+    },
+    {
+      "id": "S03",
+      "title": "Insecure File Upload Protection",
+      "covers": "If applicable: when the page has a file input, a disallowed file type is rejected in the browser and no write request is sent. A harmless in-memory file is used."
+    },
+    {
+      "id": "S04",
+      "title": "HTTPS/TLS Enforcement",
+      "covers": "The ticket's page loads over HTTPS and its own requests are not downgraded to HTTP. Local development hosts are skipped; the server's TLS configuration itself is not observed."
+    },
+    {
+      "id": "S05",
+      "title": "Sensitive Information Encryption at Rest",
+      "covers": "If applicable: Playwright checks only the browser-visible part — no plaintext password, card number or secret in localStorage or sessionStorage. Data encrypted at rest on the server cannot be observed from a browser and is not claimed as verified."
+    },
+    {
+      "id": "S06",
+      "title": "Secure Password Hashing and Salting",
+      "covers": "If applicable: Playwright checks only the browser-visible part — the password field is masked and its value is not echoed into the page. Hashing and salting happen on the server and cannot be observed from a browser."
+    },
+    {
+      "id": "S07",
+      "title": "Sensitive Data Not Exposed in URLs",
+      "covers": "The page URL and the same-site requests it makes carry no password, token, secret or card number in the query string."
+    },
+    {
+      "id": "S08",
+      "title": "Personal Information Protection",
+      "covers": "If applicable: when the page collects personal information, no email or phone number is sent to a third-party host in a request URL. Only this page's own requests are observed."
+    },
+    {
+      "id": "S09",
+      "title": "Unnecessary Sensitive Data Storage Prevention",
+      "covers": "Browser storage holds no long-lived API keys or bearer tokens, and session cookies are HttpOnly (and Secure on HTTPS). Only this page's cookies and storage are read."
+    },
+    {
+      "id": "S10",
+      "title": "Data Masking",
+      "covers": "If applicable: when the page shows card numbers or national IDs, they are masked; a full unmasked number is not rendered."
+    },
+    {
+      "id": "S11",
+      "title": "API Authentication",
+      "covers": "If applicable: when the signed-in page calls its own API, those requests carry a session cookie or Authorization header. Only requests the page already makes are observed."
+    },
+    {
+      "id": "S12",
+      "title": "API Authorization",
+      "covers": "If applicable: a fresh signed-out context calling the page's own API gets 401/403 or no records instead of private data. Nothing is written."
+    },
+    {
+      "id": "S13",
+      "title": "Secure Storage of API Keys and Tokens",
+      "covers": "If applicable: no long-lived bearer token or secret key pattern is found in this page's browser storage or cookies. Publishable browser keys are not flagged."
+    },
+    {
+      "id": "S14",
+      "title": "API Keys Not Exposed in Frontend Code",
+      "covers": "If applicable: the page's own scripts and rendered HTML contain no secret keys (AWS, Stripe secret, GitHub, Slack, private keys); publishable keys meant for the browser are allowed. Found values are masked in the report."
+    },
+    {
+      "id": "S15",
+      "title": "API Input Validation",
+      "covers": "If applicable: when the page has a text input, an oversized value is capped or rejected locally before any request. Validation performed only on the server is not observable from a browser."
+    },
+    {
+      "id": "S16",
+      "title": "Sensitive Information Not Exposed in API Responses",
+      "covers": "If applicable: JSON responses this page loads contain no password, secret or full card-number field. Only same-site responses from this page are inspected."
+    },
+    {
+      "id": "S17",
+      "title": "Deprecated APIs Disabled",
+      "covers": "If applicable: Playwright checks only the browser-visible part — the page's own scripts do not call legacy browser APIs such as document.write or eval. Deprecated server endpoints cannot be observed from a browser."
+    },
+    {
+      "id": "S18",
+      "title": "Proper CORS Configuration",
+      "covers": "If applicable: when a cross-origin request is made, it has no wildcard Allow-Origin combined with credentials and produces no CORS console error."
+    },
+    {
+      "id": "S19",
+      "title": "Unauthorized Access to Restricted Pages or APIs Prevented",
+      "covers": "Without a session the ticket's page does not show protected content or records: it redirects to login or denies access. A public page has nothing restricted to test and is skipped."
+    },
+    {
+      "id": "S20",
+      "title": "Authorization Checks on API Endpoints",
+      "covers": "If applicable: a fresh signed-out context calling the API endpoints this page uses gets 401/403 or no records. Nothing is written."
+    }
+  ]
+}

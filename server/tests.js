@@ -15,6 +15,8 @@ import { pagePath, testsPrompt } from './prompts.js';
 const testsDir = (key) => path.join(DATA_DIR, key, 'tests');
 const GLOBAL_CASES_FILE = path.join(DATA_DIR, 'global-test-cases', 'cases.json');
 const GLOBAL_SPEC_FILE = path.join(DATA_DIR, 'global-test-cases', 'global.spec.js');
+const SECURITY_CASES_FILE = path.join(DATA_DIR, 'global-test-cases', 'security-cases.json');
+const SECURITY_SPEC_FILE = path.join(DATA_DIR, 'global-test-cases', 'security.spec.js');
 const SPEC_NAME = /^[a-z0-9-]+\.spec\.js$/;
 const RUN_TIMEOUT_MS = 5 * 60_000;
 
@@ -250,6 +252,15 @@ export async function readGlobalTests(key) {
   return { cases: catalog.cases || [], results, errors };
 }
 
+/** The security checklist and its last run; results live beside the ticket's other Playwright results. */
+export async function readSecurityTests(key) {
+  const dir = testsDir(key);
+  const catalog = JSON.parse(await fs.readFile(SECURITY_CASES_FILE, 'utf8'));
+  const results = await fs.readFile(path.join(dir, 'security-results.json'), 'utf8').then(JSON.parse).catch(() => null);
+  const errors = results ? await readErrors(dir, 'security-') : null;
+  return { cases: catalog.cases || [], results, errors };
+}
+
 /** AI step (uses tokens): scans the page, writes the scripts, checks them and saves them for this ticket. */
 export async function generateTests(key, url, jira) {
   const storageState = await prepareSession(key, url);
@@ -271,11 +282,11 @@ export async function generateTests(key, url, jira) {
     if (problem) throw Object.assign(new Error(`Rejected ${f.name}: it ${problem}. Nothing was saved; try Regenerate.`), { status: 422 });
   }
 
-  // Replace the ticket's scripts and their last results; the global suite's results (global-*) stay.
+  // Replace the ticket's scripts and their last results; the shared suites' results (global-*, security-*) stay.
   const dir = testsDir(key);
   await fs.mkdir(dir, { recursive: true });
   for (const name of await fs.readdir(dir)) {
-    if (!name.startsWith('global-')) await fs.rm(path.join(dir, name), { recursive: true, force: true });
+    if (!name.startsWith('global-') && !name.startsWith('security-')) await fs.rm(path.join(dir, name), { recursive: true, force: true });
   }
   await fs.writeFile(path.join(dir, 'playwright.config.mjs'), CONFIG);
   for (const f of files) await fs.writeFile(path.join(dir, f.name), f.content);
@@ -456,7 +467,8 @@ async function checkSavedScripts(dir, url) {
   return { files, unverified, unverifiedRows: [...Object.values(skipOnly).flat(), ...unverifiedRows], skipOnly };
 }
 
-const globalRunOptions = (dir) => ({ label: 'Default tests', configDir: path.dirname(GLOBAL_SPEC_FILE), reportDir: dir, filePrefix: 'global-' });
+const globalRunOptions = (dir) => ({ label: 'Default tests', configDir: path.dirname(GLOBAL_SPEC_FILE), reportDir: dir, filePrefix: 'global-', files: ['global.spec.js'] });
+const securityRunOptions = (dir) => ({ label: 'Security tests', configDir: path.dirname(SECURITY_SPEC_FILE), reportDir: dir, filePrefix: 'security-', files: ['security.spec.js'] });
 
 /** Runs the saved scripts with Playwright on this machine. Uses no tokens. */
 export async function runTests(key, url) {
@@ -476,18 +488,29 @@ export async function runGlobalTests(key, url) {
   return readGlobalTests(key);
 }
 
-/** Re-runs only the ticket and global tests that failed last time; passing results are kept. Uses no tokens. */
+/** Runs the shared security suite (data/global-test-cases/security.spec.js); results join the ticket's tests/ folder. */
+export async function runSecurityTests(key, url) {
+  const dir = testsDir(key);
+  await fs.mkdir(dir, { recursive: true });
+  await runPlaywright(dir, url, { ...securityRunOptions(dir), storageState: await prepareSession(key, url) });
+  return readSecurityTests(key);
+}
+
+/** Re-runs only the ticket and shared tests that failed last time; passing results are kept. Uses no tokens. */
 export async function rerunFailedTests(key, url) {
   const dir = testsDir(key);
   const read = (name) => fs.readFile(path.join(dir, name), 'utf8').then(JSON.parse).catch(() => null);
   const hasFailed = (results) => results?.rows?.some((r) => r.status === 'failed');
-  const [ticket, global] = await Promise.all([read('results.json'), read('global-results.json')]);
-  if (!hasFailed(ticket) && !hasFailed(global)) throw Object.assign(new Error('The last run has no failed tests to re-run.'), { status: 400 });
+  const [ticket, global, security] = await Promise.all([
+    read('results.json'), read('global-results.json'), read('security-results.json'),
+  ]);
+  if (!hasFailed(ticket) && !hasFailed(global) && !hasFailed(security)) throw Object.assign(new Error('The last run has no failed tests to re-run.'), { status: 400 });
   const storageState = await prepareSession(key, url);
   if (hasFailed(ticket)) {
     const scope = await checkSavedScripts(dir, url);
     await runPlaywright(dir, url, { label: 'Tests', storageState, previous: ticket, ...scope });
   }
   if (hasFailed(global)) await runPlaywright(dir, url, { ...globalRunOptions(dir), storageState, previous: global });
-  return { ticket: await readTests(key), global: await readGlobalTests(key) };
+  if (hasFailed(security)) await runPlaywright(dir, url, { ...securityRunOptions(dir), storageState, previous: security });
+  return { ticket: await readTests(key), global: await readGlobalTests(key), security: await readSecurityTests(key) };
 }

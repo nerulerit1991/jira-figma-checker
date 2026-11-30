@@ -2,8 +2,10 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { api } from './api.js';
 import globalCasesCatalog from '../data/global-test-cases/cases.json';
+import securityCasesCatalog from '../data/global-test-cases/security-cases.json';
 import McpStatus from './components/McpStatus.vue';
 import Checklist from './components/Checklist.vue';
+import SecurityChecklist from './components/SecurityChecklist.vue';
 import TicketNav from './components/TicketNav.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import SignInChallengeDialog from './components/SignInChallengeDialog.vue';
@@ -67,8 +69,9 @@ const flow = ref(null);
 const flowCheck = ref(null);
 const tests = ref(null);
 const globalTests = ref({ cases: [], results: null });
-// The shared suite exists for every ticket, so Run is meaningful even before ticket tests are generated.
-const canRunAnyTests = computed(() => Boolean(tests.value) || globalCasesCatalog.cases.length > 0);
+const securityTests = ref({ cases: [], results: null });
+// The shared suites exist for every ticket, so Run is meaningful even before ticket tests are generated.
+const canRunAnyTests = computed(() => Boolean(tests.value) || globalCasesCatalog.cases.length > 0 || securityCasesCatalog.cases.length > 0);
 const scoreProgress = ref(1);
 let scoreAnimationFrame = 0;
 let ticketLoadSequence = 0;
@@ -647,6 +650,7 @@ async function loadTicket(key) {
   figmaUrl.value = pageUrl.value = '';
   clickedRuns.value = {};
   globalTests.value = { cases: [], results: null };
+  securityTests.value = { cases: [], results: null };
   error.value = '';
   if (!key) return;
   try {
@@ -663,6 +667,7 @@ async function loadTicket(key) {
     flowCheck.value = data.flowCheck || null;
     tests.value = data.tests;
     globalTests.value = data.globalTests;
+    securityTests.value = data.securityTests || { cases: [], results: null };
     ticketTokens.value = data.tokens || null;
     applyLogin(data.login);
     figmaUrl.value = data.ticket.figmaUrl || data.figma?.sourceUrl || data.jira?.figmaLinks?.[0] || '';
@@ -755,6 +760,7 @@ async function retrieveJira() {
     if (res.reset) {
       tests.value = check.value = checkErrors.value = improvements.value = flowCheck.value = null;
       globalTests.value = { ...globalTests.value, results: null, errors: null };
+      securityTests.value = { ...securityTests.value, results: null, errors: null };
     }
     if (!res.cached) showBurst('jira', res.data.ai);
     if (!figmaUrl.value && res.data.figmaLinks?.length) figmaUrl.value = res.data.figmaLinks[0];
@@ -961,16 +967,27 @@ const improvementCounts = computed(() => {
 function runTests() {
   if (isBusy('run') || !canRunAnyTests.value) return;
   const url = pageUrl.value;
-  // Decided now: by the time the global suite finishes another ticket may be open.
+  // Decided now: by the time the shared suites finish another ticket may be open.
   const hasTicketTests = Boolean(tests.value);
   return run('run', async (key) => {
     const global = await api.runGlobalTests(key, url);
-    // Without generated ticket scripts the global suite still runs on its own.
+    const security = await api.runSecurityTests(key, url);
+    // Without generated ticket scripts the shared suites still run on their own.
     const ticket = hasTicketTests ? await api.runTests(key, url) : null;
-    return { global, ticket };
-  }, ({ global, ticket }) => {
+    return { global, security, ticket };
+  }, ({ global, security, ticket }) => {
     globalTests.value = global;
+    securityTests.value = security;
     tests.value = ticket;
+  });
+}
+
+// Runs only the Playwright security checks, for the Security section's own button.
+function runSecurityTests() {
+  if (isBusy('run') || !pageUrl.value) return;
+  const url = pageUrl.value;
+  return run('run', (key) => api.runSecurityTests(key, url), (security) => {
+    securityTests.value = security;
   });
 }
 
@@ -995,12 +1012,13 @@ async function verifyScript({ file, hash, verified }) {
 }
 
 // Re-runs only the tests that failed last time (ticket and default); passing results are kept.
-const failedTestCount = computed(() => (tests.value?.results?.failed || 0) + (globalTests.value?.results?.failed || 0));
+const failedTestCount = computed(() => (tests.value?.results?.failed || 0) + (globalTests.value?.results?.failed || 0) + (securityTests.value?.results?.failed || 0));
 function rerunFailedTests() {
   if (isBusy('run') || !failedTestCount.value) return;
   const url = pageUrl.value;
-  return run('run', (key) => api.rerunFailedTests(key, url), ({ global, ticket }) => {
+  return run('run', (key) => api.rerunFailedTests(key, url), ({ global, ticket, security }) => {
     globalTests.value = global;
+    securityTests.value = security;
     tests.value = ticket;
   });
 }
@@ -1679,10 +1697,44 @@ onMounted(async () => {
               </div>
             </section>
 
-            <!-- 04 What can be improved? -->
-            <section class="card" data-tour="improve">
+            <!-- 04 Security: Playwright-only checks, scoped to this ticket's page -->
+            <section class="card" data-tour="security">
               <div class="card-head tests-card-head">
                 <span class="step">04</span>
+                <h2>Security <span class="optional-tag">(Playwright)</span></h2>
+                <div class="tests-card-actions">
+                  <button class="primary small" :disabled="!pageUrl || isBusy('run')" @click="runSecurityTests" title="Run the security checks on this ticket's page" aria-label="Run security tests">
+                    <span v-if="isBusy('run')" class="spinner" aria-hidden="true"></span>
+                    <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+                  </button>
+                </div>
+              </div>
+              <p v-if="!pageUrl" class="hint">Enter the live page URL under Details / Data</p>
+              <p class="tests-cost-note">Playwright-only checks on this ticket's page, not the whole site. Running uses no AI tokens. Checks marked “If applicable” skip when the page has nothing to test.</p>
+              <details class="accordion suite-accordion">
+                <summary>
+                  <span class="acc-title">Security checklist</span>
+                  <span v-if="securityTests.results" class="score-chip" :class="securityTests.results.failed ? 'bad' : 'good'">{{ securityTests.results.passed }}/{{ securityTests.results.passed + securityTests.results.failed }}</span>
+                  <svg class="acc-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                </summary>
+                <p v-if="securityTests.results" class="meta suite-run-meta">
+                  Last run {{ new Date(securityTests.results.ranAt).toLocaleString() }} · {{ seconds(securityTests.results.durationMs) }} ·
+                  <span class="ok-text">{{ securityTests.results.passed }} passed</span> ·
+                  <span :class="{ 'bad-text': securityTests.results.failed }">{{ securityTests.results.failed }} failed</span> · {{ securityTests.results.skipped }} not applicable
+                  <template v-if="securityTests.results.rerunAt"> · failed re-run {{ new Date(securityTests.results.rerunAt).toLocaleString() }}</template>
+                </p>
+                <p v-else class="meta suite-run-meta">Run the security tests to see results. Checks never write to the site.</p>
+                <SecurityChecklist
+                  :cases="securityTests.cases.length ? securityTests.cases : securityCasesCatalog.cases"
+                  :results="securityTests.results"
+                />
+              </details>
+            </section>
+
+            <!-- 05 What can be improved? -->
+            <section class="card" data-tour="improve">
+              <div class="card-head tests-card-head">
+                <span class="step">05</span>
                 <h2>What can be improved? <span class="optional-tag">(Optional)</span></h2>
                 <span v-if="clickedRuns.improvements" class="run-chips">
                   <span v-for="chip in clickedRuns.improvements" :key="chip" class="run-chip" :title="chip" :class="{ busy: isBusy('improvements') }">{{ chip }}</span>

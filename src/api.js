@@ -43,6 +43,7 @@ export const api = {
   generateTests: (key, url) => request(`${t(key)}/tests/generate`, { method: 'POST', body: { url } }),
   runTests: (key, url) => request(`${t(key)}/tests/run`, { method: 'POST', body: { url } }),
   runGlobalTests: (key, url) => request(`${t(key)}/global-tests/run`, { method: 'POST', body: { url } }),
+  runSecurityTests: (key, url) => request(`${t(key)}/security-tests/run`, { method: 'POST', body: { url } }),
   verifyScript: (key, file, hash, verified) => request(`${t(key)}/tests/verify`, { method: 'POST', body: { file, hash, verified } }),
   rerunFailedTests: (key, url) => request(`${t(key)}/tests/rerun-failed`, { method: 'POST', body: { url } }),
   tokens: (key) => request(`${t(key)}/tokens`),
