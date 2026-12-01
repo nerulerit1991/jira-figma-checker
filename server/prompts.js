@@ -615,3 +615,20 @@ Return this JSON shape:
   "start": { "matchesTicket": boolean, "reason": string } }   // reason: one plain sentence, e.g. "S0 is an About us page; the ticket is about the navigation menu settings"
 Include every checklist id exactly once; "screen" is one of ${screens.map((s) => JSON.stringify(s.id)).join(', ')} or "tests".`,
 });
+
+/** Groups the user's Jira tickets that belong to the same feature, from their text only (MyTeam's Check Context). */
+export const contextGroupsPrompt = (issues) => ({
+  systemPrompt: `You group Jira tickets that must be built together by one developer because they work on the same feature, page, screen or module. You have no tools; use only the tickets given. ${DATA_ONLY}`,
+  prompt: `Open tickets (assigned to the user, or unassigned in the same projects):
+
+${issues.map((i) => `### ${i.key} (${i.issueType || 'issue'}, ${i.mine ? 'assigned to the user' : 'unassigned'}): ${i.summary}\n${(i.description || '(no description)').slice(0, 1200)}`).join('\n\n')}
+
+Group tickets that clearly relate: e.g. "Implement Home page UI" and "Add / delete items on the Home page" (same page),
+or a UI ticket and the API ticket that feeds the same page (e.g. "[FE] Add table in homepage" and "API integration
+homepage": same page, the API supplies the table's data). Do not group tickets that only share a generic word
+(e.g. "button", "fix"). A ticket belongs to at most one group. Every group must hold at least one ticket assigned to
+the user. Leave unrelated tickets out. Only use keys listed above.
+
+Return this JSON shape:
+{ "groups": [ { "keys": ["ABC-1", "ABC-4"], "reason": "One plain sentence: what they share." } ] }`,
+});

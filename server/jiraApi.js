@@ -208,3 +208,54 @@ export async function transitionJiraIssue(jiraUrl, key, statusName, { dryRun = f
   await jiraRequest(jiraUrl, `/issue/${id}/transitions`, { method: 'POST', body: { transition: { id: move.id } } });
   return { state: 'moved', from, to, message: `${key} moved from ${from} to ${to}.` };
 }
+
+/** Open issues matching `jql` (Jira's enhanced search, paginated), in the shape Check Context uses. */
+async function searchOpenIssues(origin, jql, max) {
+  const issues = [];
+  let nextPageToken;
+  do {
+    const page = await jiraRequest(origin, '/search/jql', {
+      method: 'POST',
+      body: {
+        jql,
+        fields: ['summary', 'description', 'status', 'issuetype', 'issuelinks', 'assignee'],
+        maxResults: Math.min(50, max - issues.length),
+        ...(nextPageToken && { nextPageToken }),
+      },
+    });
+    for (const issue of page?.issues || []) {
+      const f = issue.fields || {};
+      const links = (Array.isArray(f.issuelinks) ? f.issuelinks : [])
+        .map((l) => (l.inwardIssue?.key ? { key: l.inwardIssue.key, type: l.type?.inward || 'linked' } : l.outwardIssue?.key ? { key: l.outwardIssue.key, type: l.type?.outward || 'linked' } : null))
+        .filter(Boolean);
+      issues.push({
+        key: issue.key,
+        summary: f.summary || '',
+        status: f.status?.name || null,
+        issueType: f.issuetype?.name || null,
+        assignee: f.assignee?.displayName || null,
+        description: adfToText(f.description).replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500),
+        links,
+      });
+    }
+    nextPageToken = page?.isLast === false ? page.nextPageToken : null;
+  } while (nextPageToken && issues.length < max);
+  return issues;
+}
+
+/**
+ * For MyTeam's Check Context: the open issues assigned to the token's account ("me") on `site`, plus the open
+ * unassigned issues in the same projects (a related ticket is often created without an assignee). Read-only.
+ * `mine` marks the ones assigned to me.
+ * @returns {Promise<{ issues: { key, summary, status, issueType, assignee, mine, description, links: { key, type }[] }[] }>}
+ */
+export async function fetchMyOpenIssues(site, { max = 100 } = {}) {
+  const origin = new URL(site).origin;
+  const mine = (await searchOpenIssues(origin, 'assignee = currentUser() AND statusCategory != Done ORDER BY created ASC', max)).map((i) => ({ ...i, mine: true }));
+  // Project keys come from issue keys (letters, digits, underscore), so they are safe inside the JQL.
+  const projects = [...new Set(mine.map((i) => i.key.split('-')[0]).filter((k) => /^[A-Z][A-Z0-9_]*$/.test(k)))];
+  const unassigned = projects.length && mine.length < max
+    ? await searchOpenIssues(origin, `assignee IS EMPTY AND statusCategory != Done AND project in (${projects.join(',')}) ORDER BY created ASC`, max - mine.length)
+    : [];
+  return { issues: [...mine, ...unassigned.map((i) => ({ ...i, mine: false }))] };
+}

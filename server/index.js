@@ -1,4 +1,4 @@
-import { fetchIssueStatuses, fetchJiraIssue, jiraApiEnabled, transitionJiraIssue } from './jiraApi.js';
+import { fetchIssueStatuses, fetchJiraIssue, fetchMyOpenIssues, jiraApiEnabled, transitionJiraIssue } from './jiraApi.js';
 import { fetchFigmaFile, frameFromFile, listFrames, figmaApiEnabled, figmaApiBlockedUntil } from './figmaApi.js';
 import express from 'express';
 import path from 'node:path';
@@ -26,7 +26,7 @@ import {
   fullFigmaLocation,
   resetTicketResults,
 } from './store.js';
-import { jiraPrompt, jiraChecklistPrompt, figmaPrompt, figmaBridgePrompt, checkPrompt, recheckPrompt, improvementsPrompt, flowScreenPrompt, flowAssignPrompt, flowNeedPrompt } from './prompts.js';
+import { jiraPrompt, jiraChecklistPrompt, figmaPrompt, figmaBridgePrompt, checkPrompt, recheckPrompt, improvementsPrompt, flowScreenPrompt, flowAssignPrompt, flowNeedPrompt, contextGroupsPrompt } from './prompts.js';
 import { createHash } from 'node:crypto';
 import { buildFlowMap, runFlow, flowShotPath, MAX_SCREENS } from './flow.js';
 import { checkedScreens, screenState } from './flowScope.js';
@@ -406,6 +406,69 @@ app.get('/api/jira/issues', async (req, res) => {
   if (!jiraApiEnabled()) throw httpError(400, 'Jira API is not set up in the checker: add JIRA_EMAIL and JIRA_API_TOKEN to its .env and restart it.');
   const keys = String(req.query.keys || '').split(',');
   res.json(await fetchIssueStatuses(site.origin, keys));
+});
+
+// MyTeam's Check Context: the open tickets assigned to "me" on a Jira Cloud site, grouped into tickets that belong
+// together, by Jira issue links (certain) and by what the tickets say (an AI suggestion for the judge to confirm).
+// Read-only: nothing is written to Jira.
+app.post('/api/jira/context-groups', async (req, res) => {
+  let site;
+  try {
+    site = new URL(String(req.body?.site || ''));
+  } catch {
+    throw httpError(400, 'A Jira site URL is required (e.g. https://your-site.atlassian.net).');
+  }
+  if (site.protocol !== 'https:' || !/\.atlassian\.net$/i.test(site.hostname)) throw httpError(400, 'Check Context works with Jira Cloud sites (https://*.atlassian.net).');
+  if (!jiraApiEnabled()) throw httpError(400, 'Jira API is not set up in the checker: add JIRA_EMAIL and JIRA_API_TOKEN to its .env and restart it.');
+  const { issues } = await fetchMyOpenIssues(site.origin);
+  const keys = new Set(issues.map((i) => i.key));
+
+  // Union-find over both kinds of edge; each edge remembers why it exists.
+  const parent = new Map([...keys].map((k) => [k, k]));
+  const find = (k) => (parent.get(k) === k ? k : (parent.set(k, find(parent.get(k))), parent.get(k)));
+  const union = (a, b) => parent.set(find(a), find(b));
+  const linkReasons = [];
+  for (const issue of issues) {
+    for (const link of issue.links) {
+      if (!keys.has(link.key) || link.key === issue.key) continue;
+      union(issue.key, link.key);
+      linkReasons.push({ keys: [issue.key, link.key], text: `${issue.key} ${link.type} ${link.key}` });
+    }
+  }
+  const contextReasons = [];
+  let contextError = null;
+  if (issues.length > 1) {
+    try {
+      const { data } = await runAgentJson({ ...contextGroupsPrompt(issues), light: true });
+      for (const group of Array.isArray(data?.groups) ? data.groups : []) {
+        const members = [...new Set((group.keys || []).map((k) => String(k).toUpperCase()))].filter((k) => keys.has(k));
+        if (members.length < 2) continue;
+        // Already linked in Jira: the context match adds nothing.
+        if (members.every((k) => find(k) === find(members[0]))) continue;
+        for (const k of members.slice(1)) union(members[0], k);
+        contextReasons.push({ keys: members, text: String(group.reason || '').slice(0, 300) });
+      }
+    } catch (error) {
+      contextError = `Context match unavailable: ${error.message}`;
+    }
+  }
+
+  const components = new Map();
+  for (const k of keys) components.set(find(k), [...(components.get(find(k)) || []), k]);
+  const groups = [...components.values()]
+    // Only groups that hold at least one of my tickets; unassigned tickets join a group, never form one alone.
+    .filter((members) => members.length > 1 && members.some((k) => issues.find((i) => i.key === k)?.mine))
+    .map((members) => {
+      const inGroup = (r) => r.keys.some((k) => members.includes(k));
+      const context = contextReasons.filter(inGroup);
+      return {
+        keys: members.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+        source: context.length ? 'context' : 'link',
+        linkReasons: [...new Set(linkReasons.filter(inGroup).map((r) => r.text))],
+        contextReasons: context.map((r) => r.text),
+      };
+    });
+  res.json({ site: site.origin, issues: issues.map(({ key, summary, status, issueType, assignee, mine }) => ({ key, summary, status, issueType, assignee, mine })), groups, contextError });
 });
 
 app.post('/api/tickets/:key/figma', async (req, res) => {
