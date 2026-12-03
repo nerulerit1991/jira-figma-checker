@@ -1,4 +1,4 @@
-import { fetchIssueStatuses, fetchJiraIssue, fetchMyOpenIssues, jiraApiEnabled, transitionJiraIssue } from './jiraApi.js';
+import { fetchIssueStatuses, fetchJiraIssue, fetchMyOpenIssues, fetchMyTodoIssues, jiraApiEnabled, transitionJiraIssue } from './jiraApi.js';
 import { fetchFigmaFile, frameFromFile, listFrames, figmaApiEnabled, figmaApiBlockedUntil } from './figmaApi.js';
 import express from 'express';
 import path from 'node:path';
@@ -408,6 +408,20 @@ app.get('/api/jira/issues', async (req, res) => {
   res.json(await fetchIssueStatuses(site.origin, keys));
 });
 
+// MyTeam's auto-assign: my To Do tickets in one Jira project. Read-only, Jira API only.
+// ?site=https://x.atlassian.net&project=SCRUM
+app.get('/api/jira/my-todo', async (req, res) => {
+  let site;
+  try {
+    site = new URL(String(req.query.site || ''));
+  } catch {
+    throw httpError(400, 'A Jira site URL is required (e.g. https://your-site.atlassian.net).');
+  }
+  if (site.protocol !== 'https:' || !/\.atlassian\.net$/i.test(site.hostname)) throw httpError(400, 'Auto-assign works with Jira Cloud sites (https://*.atlassian.net).');
+  if (!jiraApiEnabled()) throw httpError(400, 'Jira API is not set up in the checker: add JIRA_EMAIL and JIRA_API_TOKEN to its .env and restart it.');
+  res.json(await fetchMyTodoIssues(site.origin, req.query.project));
+});
+
 // MyTeam's Check Context: the open tickets assigned to "me" on a Jira Cloud site, grouped into tickets that belong
 // together, by Jira issue links (certain) and by what the tickets say (an AI suggestion for the judge to confirm).
 // Read-only: nothing is written to Jira.
@@ -600,6 +614,23 @@ async function requireFullFigma(ticket, wantedKey) {
 // Every whole Figma file saved so far, grouped by project folder, for the "load existing" picker.
 app.get('/api/full-figma', async (req, res) => {
   res.json({ projects: await listFullFigmaProjects() });
+});
+
+// Downloads a whole Figma file through the Figma API (no ticket, no AI tokens) and returns its frames, e.g. for MyTeam's
+// Projects. A file already on disk is reused unless `redownload` is true.
+app.post('/api/full-figma', async (req, res) => {
+  const link = parseFigmaUrl(String(req.body?.url || '').trim());
+  if (!link?.fileKey) throw httpError(400, 'Paste a Figma design / file link, e.g. https://www.figma.com/design/<key>/…');
+  const { fileKey } = link;
+  const full = await once(`full-figma:${fileKey}`, async () => {
+    let saved = req.body.redownload === true ? null : await readFullFigma(fileKey);
+    if (saved) return { ...saved, reused: true };
+    const { file, version } = await fetchFigmaFile(fileKey);
+    saved = { fileKey, fileName: file.name, url: `https://www.figma.com/design/${fileKey}/`, fetchedAt: new Date().toISOString(), version, file };
+    await writeFullFigma(fileKey, saved, {});
+    return { ...saved, reused: false };
+  });
+  res.json({ fileKey, fileName: full.file.name, fetchedAt: full.fetchedAt, reused: full.reused, nodeId: link.nodeId || null, frames: listFrames(full.file) });
 });
 
 // Frames of a saved Figma file by its key, before any ticket uses it (e.g. MyTeam's assign form). No Figma API call.

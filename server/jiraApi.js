@@ -244,6 +244,19 @@ async function searchOpenIssues(origin, jql, max) {
 }
 
 /**
+ * For MyTeam's auto-assign: the issues in one Jira project that are assigned to the token's account ("me") and still
+ * in a To Do status (status category "To Do"), oldest first. Read-only.
+ */
+export async function fetchMyTodoIssues(site, project, { max = 50 } = {}) {
+  const origin = new URL(site).origin;
+  const key = String(project || '').toUpperCase();
+  // Only a real project key goes into the JQL.
+  if (!/^[A-Z][A-Z0-9_]*$/.test(key)) throw Object.assign(new Error('Invalid Jira project key.'), { status: 400 });
+  const issues = await searchOpenIssues(origin, `project = ${key} AND assignee = currentUser() AND statusCategory = "To Do" ORDER BY created ASC`, max);
+  return { issues: issues.map(({ key: k, summary, status, issueType, links }) => ({ key: k, summary, status, issueType, links })) };
+}
+
+/**
  * For MyTeam's Check Context: the open issues assigned to the token's account ("me") on `site`, plus the open
  * unassigned issues in the same projects (a related ticket is often created without an assignee). Read-only.
  * `mine` marks the ones assigned to me.
